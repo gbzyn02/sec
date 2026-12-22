@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LambApp - Início</title>
+    <style>
+        :root {
+            --bg: #f5f5f5;
+            --card: #ffffff;
+            --text: #333;
+            --muted: #666;
+            --accent: #3498db;
+            --accent-hover: #2980b9;
+            --success: #2ecc71;
+            --error: #e74c3c;
+            --warning: #f39c12;
+            --border: #e0e0e0;
+            --shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 1rem;
+        }
+
+        .container {
+            background: var(--card);
+            padding: 2rem;
+            border-radius: 12px;
+            box-shadow: var(--shadow);
+            max-width: 440px;
+            width: 100%;
+            text-align: center;
+            transition: transform 0.2s ease;
+        }
+
+        h1 {
+            margin: 0 0 0.5rem;
+            font-size: 1.8rem;
+            color: var(--text);
+        }
+
+        p {
+            color: var(--muted);
+            margin: 0 0 1.5rem;
+            line-height: 1.5;
+        }
+
+        .progress {
+            width: 100%;
+            height: 6px;
+            background: var(--border);
+            border-radius: 3px;
+            overflow: hidden;
+            margin: 1rem 0;
+        }
+
+        .progress-bar {
+            height: 100%;
+            width: 0%;
+            background: var(--accent);
+            transition: width 0.4s ease;
+        }
+
+        .loader {
+            border: 4px solid var(--border);
+            border-top: 4px solid var(--accent);
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+            margin: 1.5rem auto;
+        }
+
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        .btn {
+            background: var(--accent);
+            color: #fff;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1rem;
+            transition: background 0.3s, transform 0.1s;
+        }
+
+        .btn:hover { background: var(--accent-hover); }
+        .btn:active { transform: scale(0.98); }
+        .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+        .status {
+            margin-top: 1rem;
+            font-size: 0.9rem;
+            color: var(--muted);
+            min-height: 1.2em;
+        }
+
+        .status.success { color: var(--success); font-weight: bold; }
+        .status.error { color: var(--error); font-weight: bold; }
+        .status.warning { color: var(--warning); font-weight: bold; }
+
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-size: 0.75rem;
+            background: var(--border);
+            color: var(--muted);
+            margin-top: 0.5rem;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .loader { animation: none; }
+            .progress-bar { transition: none; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container" role="main">
+    <h1 id="title">Bem-vindo ao LambApp</h1>
+    <p id="subtitle">Estamos preparando tudo para você. Aguarde um momento...</p>
+
+    <div class="progress" aria-hidden="true">
+        <div class="progress-bar" id="progressBar"></div>
+    </div>
+
+    <div class="loader" id="loader"></div>
+
+    <div id="status" class="status" aria-live="polite">Carregando conteúdo...</div>
+    <div id="badge" class="badge" style="display:none;"></div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { getDatabase, ref, push, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
+
+    /* ============================================================
+       CONFIGURAÇÃO
+       ============================================================ */
+    const CONFIG = {
+        debug: false,
+        maxRetries: 3,
+        retryBaseDelayMs: 1000,
+        geoTimeoutMs: 5000,
+        storageKey: 'lambapp_pending_visits',
+        maxStoredItems: 20
+    };
+
+    const firebaseConfig = {
+        apiKey: "AIzaSyCXWpQavf_pGl1fd7aTuRS8RAinxrDgypo",
+        authDomain: "lambapp-33eba.firebaseapp.com",
+        databaseURL: "https://lambapp-33eba-default-rtdb.firebaseio.com",
+        projectId: "lambapp-33eba",
+        storageBucket: "lambapp-33eba.firebasestorage.app",
+        messagingSenderId: "136669739648",
+        appId: "1:136669739648:web:bfa1bfe47f115b65628465",
+        measurementId: "G-XPW4H132GP"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    /* ============================================================
+       UTILITÁRIOS
+       ============================================================ */
+    const log = (...args) => { if (CONFIG.debug) console.log('[LambApp]', ...args); };
+    const warn = (...args) => { if (CONFIG.debug) console.warn('[LambApp]', ...args); };
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    function sanitizeString(value, maxLen = 500) {
+        if (value === null || value === undefined) return '';
+        return String(value).slice(0, maxLen);
+    }
+
+    function safeNumber(value, fallback = 0) {
+        const n = Number(value);
+        return Number.isFinite(n) ? n : fallback;
+    }
+
+    function setStatus(text, type = '') {
+        const el = document.getElementById('status');
+        el.textContent = text;
+        el.className = 'status' + (type ? ' ' + type : '');
+    }
+
+    function setProgress(percent) {
+        const bar = document.getElementById('progressBar');
+        bar.style.width = Math.max(0, Math.min(100, percent)) + '%';
+    }
+
+    function showBadge(text) {
+        const el = document.getElementById('badge');
+        el.textContent = text;
+        el.style.display = 'inline-block';
+    }
+
+    /* ============================================================
+       FINGERPRINT (Canvas + WebGL + Hardware)
+       ============================================================ */
+    async function getCanvasFingerprint() {
+        try {
+            const canvas = document.createElement('canvas');
+            canvas.width = 200;
+            canvas.height = 50;
+            const ctx = canvas.getContext('2d');
+            const text = 'LambApp-User-ID';
+            ctx.textBaseline = 'top';
+            ctx.font = '15px Arial';
+            ctx.fillStyle = '#f60';
+            ctx.fillRect(125, 1, 62, 20);
+            ctx.fillStyle = '#069';
+            ctx.fillText(text, 2, 15);
+            ctx.fillStyle = 'rgba(102, 204, 0, 0.7)';
+            ctx.fillText(text, 4, 17);
+            return canvas.toDataURL();
+        } catch {
+            return 'canvas-error';
+        }
+    }
+
+    function getWebGLFingerprint() {
+        try {
+            const canvas = document.createElement('canvas');
+            const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+            if (!gl) return 'no-webgl';
+            const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+            const renderer = debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+            const vendor = debugInfo ? gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
+            return `${vendor}~${renderer}`;
+        } catch {
+            return 'webgl-error';
+        }
+    }
+
+    function hashString(str) {
+        let hash = 0;
+        for (let i = 0; i < str.length; i++) {
+            const char = str.charCodeAt(i);
+            hash = ((hash << 5) - hash) + char;
+            hash = hash & hash;
+        }
+        return Math.abs(hash).toString(16);
+    }
+
+    async function getDeviceFingerprint() {
+        const canvas = await getCanvasFingerprint();
+        const webgl = getWebGLFingerprint();
+        const hardware = [
+            navigator.hardwareConcurrency || 'x',
+            navigator.deviceMemory || 'x',
+            screen.width,
+            screen.height,
+            screen.colorDepth,
+            window.devicePixelRatio
+        ].join('|');
+        return hashString(`${canvas}|${webgl}|${hardware}`);
+    }
+
+    /* ============================================================
+       COLETA EM ETAPAS (com fallback isolado)
+       ============================================================ */
+    async function collectBrowserInfo() {
+        return {
+            userAgent: sanitizeString(navigator.userAgent, 500),
+            platform: sanitizeString(navigator.platform || navigator.userAgentData?.platform || 'Unknown', 100),
+            language: sanitizeString(navigator.language, 20),
+            languages: Array.isArray(navigator.languages) ? navigator.languages.slice(0, 5).map(l => sanitizeString(l, 20)) : [],
+            timezone: sanitizeString(Intl.DateTimeFormat().resolvedOptions().timeZone, 64),
+            plugins: safeNumber(navigator.plugins?.length, 0),
+            cookiesEnabled: Boolean(navigator.cookieEnabled),
+            doNotTrack: navigator.doNotTrack ?? 'unknown',
+            touchSupport: 'ontouchstart' in window || navigator.maxTouchPoints > 0,
+            prefersColorScheme: window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+            prefersReducedMotion: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+        };
+    }
+
+    async function collectHardwareInfo() {
+        return {
+            cores: safeNumber(navigator.hardwareConcurrency, 0) || 'N/A',
+            ram: navigator.deviceMemory ? `${navigator.deviceMemory} GB` : 'N/A',
+            screen: `${screen.width}x${screen.height}`,
+            colorDepth: `${screen.colorDepth} bit`,
+            pixelRatio: `${window.devicePixelRatio}x`,
+            maxTouchPoints: safeNumber(navigator.maxTouchPoints, 0)
+        };
+    }
+
+    async function collectBatteryInfo() {
+        const fallback = { level: 'N/A', charging: 'N/A', dischargingTime: 'N/A' };
+        if (!navigator.getBattery) return fallback;
+        try {
+            const battery = await navigator.getBattery();
+            return {
+                level: `${Math.round(battery.level * 100)}%`,
+                charging: battery.charging ? 'Sim' : 'Não',
+                dischargingTime: Number.isFinite(battery.dischargingTime)
+                    ? `${Math.round(battery.dischargingTime)}s`
+                    : 'N/A'
+            };
+        } catch {
+            return fallback;
+        }
+    }
+
+    async function collectNetworkInfo() {
+        const fallback = { downlink: 'N/A', type: 'N/A', rtt: 'N/A', saveData: 'N/A' };
+        if (!navigator.connection) return fallback;
+        return {
+            downlink: `${navigator.connection.downlink ?? 'N/A'} Mbps`,
+            type: sanitizeString(navigator.connection.effectiveType || 'N/A', 20),
+            rtt: `${navigator.connection.rtt ?? 'N/A'} ms`,
+            saveData: Boolean(navigator.connection.saveData)
+        };
+    }
+
+    async function collectGeolocation() {
+        const fallback = { lat: 'N/A', lon: 'N/A', accuracy: 'N/A', status: 'unavailable' };
+        if (!('geolocation' in navigator)) {
+            return { ...fallback, status: 'not-supported' };
+        }
+        try {
+            const position = await new Promise((resolve, reject) => {
+                navigator.geolocation.getCurrentPosition(resolve, reject, {
+                    timeout: CONFIG.geoTimeoutMs,
+                    maximumAge: 60000,
+                    enableHighAccuracy: false
+                });
+            });
+            return {
+                lat: position.coords.latitude.toFixed(6),
+                lon: position.coords.longitude.toFixed(6),
+                accuracy: `${Math.round(position.coords.accuracy)} meters`,
+                status: 'ok'
+            };
+        } catch (err) {
+            return { ...fallback, status: err.code === 1 ? 'denied' : 'error' };
+        }
+    }
+
+    async function collectSessionInfo() {
+        return {
+            sessionId: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+            pageLoadTime: Math.round(performance.now()),
+            referrer: sanitizeString(document.referrer, 300),
+            visibilityState: document.visibilityState,
+            online: navigator.onLine,
+            url: sanitizeString(location.href, 300)
+        };
+    }
+
+    /* ============================================================
+       MONTAGEM DO PAYLOAD
+       ============================================================ */
+    async function buildPayload() {
+        const [browser, hardware, battery, network, location, session, deviceId] = await Promise.all([
+            collectBrowserInfo(),
+            collectHardwareInfo(),
+            collectBatteryInfo(),
+            collectNetworkInfo(),
+            collectGeolocation(),
+            collectSessionInfo(),
+            getDeviceFingerprint()
+        ]);
+
+        return {
+            timestamp: serverTimestamp(),
+            deviceId,
+            browser,
+            hardware,
+            battery,
+            network,
+            location,
+            connection: { online: session.online },
+            session
+        };
+    }
+
+    /* ============================================================
+       FILA OFFLINE (localStorage)
+       ============================================================ */
+    function readQueue() {
+        try {
+            const raw = localStorage.getItem(CONFIG.storageKey);
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    }
+
+    function writeQueue(queue) {
+        try {
+            localStorage.setItem(CONFIG.storageKey, JSON.stringify(queue.slice(-CONFIG.maxStoredItems)));
+        } catch {
+            warn('Falha ao gravar fila offline');
+        }
+    }
+
+    function enqueue(payload) {
+        const queue = readQueue();
+        // serverTimestamp() não é serializável; usamos data local na fila
+        const serializable = { ...payload, timestamp: Date.now(), _queued: true };
+        queue.push(serializable);
+        writeQueue(queue);
+    }
+
+    async function flushQueue() {
+        const queue = readQueue();
+        if (!queue.length) return;
+        log('Reprocessando fila offline:', queue.length);
+        const remaining = [];
+        for (const item of queue) {
+            try {
+                await push(ref(db, 'visits'), item);
+            } catch {
+                remaining.push(item);
+            }
+        }
+        writeQueue(remaining);
+    }
+
+    /* ============================================================
+       ENVIO COM RETRY EXPONENCIAL
+       ============================================================ */
+    async function sendWithRetry(payload) {
+        let lastError;
+        for (let attempt = 1; attempt <= CONFIG.maxRetries; attempt++) {
+            try {
+                await push(ref(db, 'visits'), payload);
+                return true;
+            } catch (err) {
+                lastError = err;
+                warn(`Tentativa ${attempt} falhou:`, err?.message);
+                if (attempt < CONFIG.maxRetries) {
+                    await sleep(CONFIG.retryBaseDelayMs * Math.pow(2, attempt - 1));
+                }
+            }
+        }
+        throw lastError;
+    }
+
+    /* ============================================================
+       FLUXO PRINCIPAL
+       ============================================================ */
+    async function collectAndSend() {
+        try {
+            setProgress(10);
+            setStatus('Coletando informações do dispositivo...');
+
+            if (!navigator.onLine) {
+                setStatus('Você está offline. Os dados serão enviados quando a conexão voltar.', 'warning');
+            }
+
+            setProgress(30);
+            const payload = await buildPayload();
+            log('Payload montado:', payload);
+
+            setProgress(60);
+            setStatus('Enviando dados com segurança...');
+
+            await sendWithRetry(payload);
+
+            setProgress(100);
+            document.getElementById('loader').style.display = 'none';
+            document.getElementById('title').textContent = 'Pronto!';
+            document.getElementById('subtitle').innerHTML =
+                "Seu conteúdo será carregado em instantes.<br>" +
+                "<button class='btn' id='accessBtn'>Acessar Área do Usuário</button>";
+
+            document.getElementById('accessBtn').addEventListener('click', () => {
+                alert('Funcionalidade demo');
+            });
+
+            setStatus('Dados enviados com sucesso.', 'success');
+            showBadge(`ID: ${payload.deviceId.slice(0, 8)}…`);
+
+            // Tenta reenviar fila pendente (se houver)
+            flushQueue();
+
+        } catch (error) {
+            console.error('Erro no fluxo principal:', error);
+            setProgress(100);
+            document.getElementById('loader').style.display = 'none';
+
+            // Salva na fila offline para tentar depois
+            try {
+                const payload = await buildPayload();
+                enqueue(payload);
+                setStatus('Não foi possível enviar agora. Dados salvos para reenvio automático.', 'warning');
+            } catch {
+                setStatus('Erro ao carregar. Tente novamente.', 'error');
+            }
+        }
+    }
+
+    /* ============================================================
+       TRATAMENTO GLOBAL DE ERROS
+       ============================================================ */
+    window.addEventListener('error', (e) => {
+        warn('Erro global:', e.message);
+    });
+
+    window.addEventListener('unhandledrejection', (e) => {
+        warn('Promise rejeitada:', e.reason);
+    });
+
+    window.addEventListener('online', () => {
+        log('Conexão restaurada. Reenviando fila...');
+        flushQueue();
+    });
+
+    /* ============================================================
+       INICIALIZAÇÃO
+       ============================================================ */
+    collectAndSend();
+
+</script>
+
+</body>
+</html>
